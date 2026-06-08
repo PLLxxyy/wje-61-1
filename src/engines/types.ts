@@ -4,7 +4,7 @@ export type TerminalTheme = 'green' | 'amber' | 'blue' | 'mono';
 
 export type ContentType = 'url' | 'html' | 'markdown';
 
-export type NodeType = 'heading' | 'paragraph' | 'link' | 'list' | 'listItem' | 'image' | 'block' | 'code' | 'separator';
+export type NodeType = 'heading' | 'paragraph' | 'link' | 'list' | 'listItem' | 'image' | 'block' | 'code' | 'separator' | 'table' | 'tableRow' | 'tableCell';
 
 export interface ContentNode {
   type: NodeType;
@@ -14,6 +14,9 @@ export interface ContentNode {
   alt?: string;
   children?: ContentNode[];
   ordered?: boolean;
+  isHeader?: boolean;
+  colspan?: number;
+  rowspan?: number;
 }
 
 export interface ThemeConfig {

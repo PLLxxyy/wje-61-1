@@ -6,6 +6,8 @@ import {
   makeSeparator,
   wrapText,
   padLineWithBorders,
+  renderAsciiTable,
+  TableRow,
 } from '../utils/ascii';
 
 export function renderBBS(nodes: ContentNode[]): RenderResult {
@@ -54,6 +56,10 @@ export function renderBBS(nodes: ContentNode[]): RenderResult {
       lines.push('');
     } else if (node.type === 'separator') {
       lines.push(makeSeparator('single'));
+      lines.push('');
+    } else if (node.type === 'table') {
+      const tableLines = renderTable(node);
+      lines.push(...tableLines);
       lines.push('');
     }
   }
@@ -172,4 +178,27 @@ function renderCode(node: ContentNode): string[] {
   
   result.push(makeAsciiBoxEnd(LINE_WIDTH));
   return result;
+}
+
+function renderTable(node: ContentNode): string[] {
+  const rows = node.children || [];
+  if (rows.length === 0) return [];
+
+  const tableRows: TableRow[] = [];
+  for (const row of rows) {
+    if (row.type === 'tableRow' && row.children) {
+      const cells = row.children.map(cell => ({
+        text: cell.text,
+        isHeader: cell.isHeader,
+        colspan: cell.colspan,
+        rowspan: cell.rowspan,
+      }));
+      tableRows.push({
+        cells,
+        isHeader: row.isHeader,
+      });
+    }
+  }
+
+  return renderAsciiTable(tableRows, LINE_WIDTH);
 }

@@ -1,6 +1,6 @@
 import type { ContentNode, RenderResult } from './types';
 import { LINE_WIDTH } from './types';
-import { wrapText, makeSeparator } from '../utils/ascii';
+import { wrapText, makeSeparator, renderAsciiTable, TableRow } from '../utils/ascii';
 
 export function renderGopher(nodes: ContentNode[]): RenderResult {
   const lines: string[] = [];
@@ -46,6 +46,10 @@ export function renderGopher(nodes: ContentNode[]): RenderResult {
       lines.push('');
     } else if (node.type === 'separator') {
       lines.push('  ' + '─'.repeat(LINE_WIDTH - 4));
+      lines.push('');
+    } else if (node.type === 'table') {
+      const tableLines = renderTable(node);
+      lines.push(...tableLines);
       lines.push('');
     }
   }
@@ -158,4 +162,29 @@ function renderCode(node: ContentNode): string[] {
   }
 
   return result;
+}
+
+function renderTable(node: ContentNode): string[] {
+  const rows = node.children || [];
+  if (rows.length === 0) return [];
+
+  const tableRows: TableRow[] = [];
+  for (const row of rows) {
+    if (row.type === 'tableRow' && row.children) {
+      const cells = row.children.map(cell => ({
+        text: cell.text,
+        isHeader: cell.isHeader,
+        colspan: cell.colspan,
+        rowspan: cell.rowspan,
+      }));
+      tableRows.push({
+        cells,
+        isHeader: row.isHeader,
+      });
+    }
+  }
+
+  const tableWidth = LINE_WIDTH - 4;
+  const asciiTable = renderAsciiTable(tableRows, tableWidth);
+  return asciiTable.map(line => `  ${line}`);
 }

@@ -18,10 +18,11 @@ export function parseHtml(html: string): ContentNode[] {
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'p', 'a', 'ul', 'ol', 'li', 'img',
     'blockquote', 'pre', 'code', 'hr',
+    'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot',
     'article', 'section', 'main',
   ];
 
-  const contentSelectors = 'h1, h2, h3, h4, h5, h6, p, a, ul, ol, li, img, blockquote, pre, code, hr';
+  const contentSelectors = 'h1, h2, h3, h4, h5, h6, p, a, ul, ol, li, img, blockquote, pre, code, hr, table';
 
   $(contentSelectors).each((_, element) => {
     const tagName = element.tagName.toLowerCase();
@@ -118,6 +119,38 @@ function parseElement($: cheerio.CheerioAPI, element: any, tagName: string): Con
         type: 'separator',
         text: '',
       };
+
+    case 'table': {
+      const children: ContentNode[] = [];
+      $(element).find('> thead > tr, > tbody > tr, > tfoot > tr, > tr').each((_, tr) => {
+        const rowNode = parseTableRow($, tr);
+        if (rowNode) {
+          children.push(rowNode);
+        }
+      });
+      if (children.length > 0) {
+        return {
+          type: 'table',
+          text: '',
+          children,
+        };
+      }
+      return null;
+    }
+
+    case 'th':
+    case 'td': {
+      const cellText = $(element).clone().find('script, style').remove().end().text().trim();
+      const colspan = parseInt($(element).attr('colspan') || '1');
+      const rowspan = parseInt($(element).attr('rowspan') || '1');
+      return {
+        type: 'tableCell',
+        text: cellText,
+        isHeader: tagName === 'th',
+        colspan,
+        rowspan,
+      };
+    }
 
     default:
       if (text) {
@@ -229,8 +262,46 @@ export function parseMarkdown(md: string): ContentNode[] {
       continue;
     }
 
+    if (/^\|.+\|$/.test(trimmed) && i + 1 < lines.length && /^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|$/.test(lines[i + 1].trimEnd())) {
+      const tableRows: ContentNode[] = [];
+      const headerLine = lines[i].trimEnd();
+      i += 2;
+
+      const headerCells = parseMarkdownTableRow(headerLine);
+      if (headerCells.length > 0) {
+        tableRows.push({
+          type: 'tableRow',
+          text: '',
+          children: headerCells.map(cell => ({ ...cell, isHeader: true })),
+          isHeader: true,
+        });
+      }
+
+      while (i < lines.length && /^\|.+\|$/.test(lines[i].trimEnd())) {
+        const rowCells = parseMarkdownTableRow(lines[i].trimEnd());
+        if (rowCells.length > 0) {
+          tableRows.push({
+            type: 'tableRow',
+            text: '',
+            children: rowCells,
+            isHeader: false,
+          });
+        }
+        i++;
+      }
+
+      if (tableRows.length > 0) {
+        nodes.push({
+          type: 'table',
+          text: '',
+          children: tableRows,
+        });
+      }
+      continue;
+    }
+
     let paragraphLines: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^#{1,6}\s+/.test(lines[i]) && !/^[-*+]\s+/.test(lines[i]) && !/^\d+\.\s+/.test(lines[i]) && !/^>\s?/.test(lines[i]) && !/^```/.test(lines[i]) && !/^---+$/.test(lines[i]) && !/^\*\*\*+$/.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !/^#{1,6}\s+/.test(lines[i]) && !/^[-*+]\s+/.test(lines[i]) && !/^\d+\.\s+/.test(lines[i]) && !/^>\s?/.test(lines[i]) && !/^```/.test(lines[i]) && !/^---+$/.test(lines[i]) && !/^\*\*\*+$/.test(lines[i]) && !/^\|.+\|$/.test(lines[i])) {
       paragraphLines.push(lines[i].trimEnd());
       i++;
     }
@@ -264,6 +335,47 @@ export function detectContentType(content: string): 'html' | 'markdown' | 'text'
     return 'markdown';
   }
   return 'text';
+}
+
+function parseMarkdownTableRow(line: string): ContentNode[] {
+  const cells: ContentNode[] = [];
+  const parts = line.slice(1, -1).split('|');
+  for (const part of parts) {
+    const cellText = parseInlineMarkdown(part.trim());
+    cells.push({
+      type: 'tableCell',
+      text: cellText,
+      isHeader: false,
+    });
+  }
+  return cells;
+}
+
+function parseTableRow($: cheerio.CheerioAPI, tr: any): ContentNode | null {
+  const children: ContentNode[] = [];
+  $(tr).find('> th, > td').each((_, cell) => {
+    const tagName = cell.tagName.toLowerCase();
+    const cellText = $(cell).clone().find('script, style').remove().end().text().trim();
+    const colspan = parseInt($(cell).attr('colspan') || '1');
+    const rowspan = parseInt($(cell).attr('rowspan') || '1');
+    children.push({
+      type: 'tableCell',
+      text: cellText,
+      isHeader: tagName === 'th',
+      colspan,
+      rowspan,
+    });
+  });
+  if (children.length > 0) {
+    const hasHeader = children.some(c => c.isHeader);
+    return {
+      type: 'tableRow',
+      text: '',
+      children,
+      isHeader: hasHeader,
+    };
+  }
+  return null;
 }
 
 export function parseContent(content: string): ContentNode[] {
