@@ -2,7 +2,14 @@ import * as cheerio from 'cheerio';
 import type { ContentNode } from './types';
 
 export function parseHtml(html: string): ContentNode[] {
-  const $ = cheerio.load(html);
+  let processedHtml = html;
+  const trimmed = html.trim();
+  
+  if (!/<table/i.test(trimmed) && /^\s*<(tbody|thead|tfoot|tr)/i.test(trimmed)) {
+    processedHtml = `<table>${trimmed}</table>`;
+  }
+  
+  const $ = cheerio.load(processedHtml);
   const nodes: ContentNode[] = [];
 
   const title = $('title').text().trim();
@@ -22,10 +29,50 @@ export function parseHtml(html: string): ContentNode[] {
     'article', 'section', 'main',
   ];
 
-  const contentSelectors = 'h1, h2, h3, h4, h5, h6, p, a, ul, ol, li, img, blockquote, pre, code, hr, table';
+  const contentSelectors = 'h1, h2, h3, h4, h5, h6, p, a, ul, ol, li, img, blockquote, pre, code, hr, table, tbody, thead, tfoot, tr';
+
+  const hasTable = $('table').length > 0;
+  if (!hasTable) {
+    const allTr = $('tr');
+    const allTbody = $('tbody, thead, tfoot');
+    
+    if (allTr.length > 0) {
+      const rows: ContentNode[] = [];
+      
+      if (allTbody.length > 0) {
+        allTbody.each((_, sectionEl) => {
+          $(sectionEl).find('> tr').each((_, trEl) => {
+            const rowNode = parseTableRow($, trEl);
+            if (rowNode) rows.push(rowNode);
+          });
+        });
+      }
+      
+      if (rows.length === 0) {
+        allTr.each((_, trEl) => {
+          if ($(trEl).closest('tbody, thead, tfoot').length === 0) {
+            const rowNode = parseTableRow($, trEl);
+            if (rowNode) rows.push(rowNode);
+          }
+        });
+      }
+      
+      if (rows.length > 0) {
+        nodes.push({
+          type: 'table',
+          text: '',
+          children: rows,
+        });
+      }
+    }
+  }
 
   $(contentSelectors).each((_, element) => {
     const tagName = element.tagName.toLowerCase();
+    if (tagName === 'tbody' || tagName === 'thead' || tagName === 'tfoot' || tagName === 'tr') {
+      if (!hasTable) return;
+      if ($(element).closest('table').length === 0) return;
+    }
     const node = parseElement($, element, tagName);
     if (node) {
       nodes.push(node);
@@ -137,6 +184,12 @@ function parseElement($: cheerio.CheerioAPI, element: any, tagName: string): Con
       }
       return null;
     }
+
+    case 'tbody':
+    case 'thead':
+    case 'tfoot':
+    case 'tr':
+      return null;
 
     case 'th':
     case 'td': {
@@ -328,10 +381,14 @@ function parseInlineMarkdown(text: string): string {
 
 export function detectContentType(content: string): 'html' | 'markdown' | 'text' {
   const trimmed = content.trim();
-  if (/^\s*<(!DOCTYPE|html|head|body|div|p|h[1-6]|a|span)/i.test(trimmed)) {
+  if (/^\s*<(!DOCTYPE|html|head|body|div|p|h[1-6]|a|span|table|tbody|thead|tfoot|tr|td|th)/i.test(trimmed)) {
     return 'html';
   }
+  const firstLine = trimmed.split('\n')[0];
   if (/^#{1,6}\s+|\[.+\]\(.+\)|^[-*+]\s+|^```/m.test(trimmed)) {
+    return 'markdown';
+  }
+  if (/^\|.+\|$/.test(firstLine) && /^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|$/.test(trimmed.split('\n')[1] || '')) {
     return 'markdown';
   }
   return 'text';
